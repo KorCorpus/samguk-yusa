@@ -79,7 +79,7 @@ const puff = Object.assign(document.createElement("canvas"), { width: 420, heigh
 let mode = "home", at = nextEp(), pos = [...N[at]], cam = [...pos], walk = null, hover = -1, view;
 const line = (pts, w, col, dash = []) => { g.beginPath(); pts.forEach((p, i) => g[i ? "lineTo" : "moveTo"](...p)); g.lineWidth = w; g.strokeStyle = col; g.setLineDash(dash); g.lineCap = g.lineJoin = "round"; g.stroke(); g.setLineDash([]); };
 const disc = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
-const dragon = Object.assign(new Image, { src: "그림/용.webp" }), OLD = "叙曰大抵古之聖人方其禮樂興邦仁義設敎則怪力亂神在所不語然而帝王之將興也膺符命受圗籙必有以異於人者";
+const dragon = Object.assign(new Image, { src: "그림/용.webp" }), OLD = "叙曰大抵古之聖人方其禮樂興邦仁義設敎則怪力亂神在所不語";
 function dusk(t, W, H, Q) { // 첫 화면: 해 질 녘 빛, 바다에 비친 『삼국유사』 첫머리, 나라를 지키는 동해의 용(문무왕)
   const wide = W > H, l = g.createLinearGradient(0, 0, 0, H); l.addColorStop(0, "rgba(34,24,58,.62)"); l.addColorStop(.5, "rgba(122,62,40,.34)"); l.addColorStop(1, "rgba(16,22,40,.62)"); g.fillStyle = l; g.fillRect(0, 0, W, H);
   const [sx, sy] = Q(far.to([38.6, 131.4])), o = g.createRadialGradient(sx, sy, 0, sx, sy, H * .62); o.addColorStop(0, "rgba(255,206,120,.5)"); o.addColorStop(1, "rgba(255,170,90,0)"); g.fillStyle = o; g.fillRect(0, 0, W, H);
