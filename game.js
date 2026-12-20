@@ -4,7 +4,6 @@ const LEVEL = { 하: "번역을 중심으로 읽기", 중: "원문과 번역을 
 let save = { level: "하", done: [], notes: {} };
 try { save = { ...save, ...JSON.parse(localStorage.getItem("yusa-game") || "{}") }; } catch { }
 const keep = () => { try { localStorage.setItem("yusa-game", JSON.stringify(save)); } catch { } };
-const open = i => i === 0 || save.done.includes(i - 1) || save.done.includes(i);
 const nextEp = () => { const i = EP.findIndex((_, i) => !save.done.includes(i)); return i < 0 ? EP.length - 1 : i; };
 
 /* ---------- 원문 ---------- */
@@ -76,7 +75,8 @@ const cv = $("#map"), g = cv.getContext("2d"), { far, near, hash } = PixelMap, p
 const N = EP.map(e => near.to(e.at)), F = EP.map(e => far.to(e.at));
 const ROAD = N.slice(1).map((b, i) => { const a = N[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]), k = (i % 2 ? -1 : 1) * Math.min(90, d * .22), c = [(a[0] + b[0]) / 2 - (b[1] - a[1]) / d * k, (a[1] + b[1]) / 2 + (b[0] - a[0]) / d * k], n = Math.ceil(d / 4); return Array.from({ length: n + 1 }, (_, j) => { const t = j / n, u = 1 - t; return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]; }); });
 const puff = Object.assign(document.createElement("canvas"), { width: 420, height: 200 }); { const p = puff.getContext("2d"); for (let i = 0; i < 26; i++) { const x = 80 + hash(i, 1) * 260, y = 75 + hash(i, 2) * 50, r = 30 + hash(i, 3) * 40, q = p.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, "rgba(255,255,255,.2)"); q.addColorStop(1, "rgba(255,255,255,0)"); p.fillStyle = q; p.beginPath(); p.arc(x, y, r, 0, 7); p.fill(); } }
-let mode = "home", at = nextEp(), pos = [...N[at]], cam = [...pos], walk = null, hover = -1, view;
+let mode = "home", at = nextEp(), pos = [...N[at]], cam = [...pos], walk = null, hover = -1, view, whole = true, zk = 1; // whole: 여덟 장을 한눈에 보는 전체 지도
+const FO = [0, 1].map(j => far.to([36, 128])[j] - near.to([36, 128])[j] / 4), BOX = [0, 1].flatMap(j => [Math.min(...N.map(p => p[j])), Math.max(...N.map(p => p[j]))]); // [x0, x1, y0, y1]
 const line = (pts, w, col, dash = []) => { g.beginPath(); pts.forEach((p, i) => g[i ? "lineTo" : "moveTo"](...p)); g.lineWidth = w; g.strokeStyle = col; g.setLineDash(dash); g.lineCap = g.lineJoin = "round"; g.stroke(); g.setLineDash([]); };
 const disc = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
 const dragon = Object.assign(new Image, { src: "그림/용.webp" }), OLD = "叙曰大抵古之聖人方其禮樂興邦仁義設敎則怪力亂神在所不語";
@@ -89,29 +89,33 @@ function dusk(t, W, H, Q) { // 첫 화면: 해 질 녘 빛, 바다에 비친 『
 function frame(t) {
   requestAnimationFrame(frame); if (cv.hidden) return;
   const dp = devicePixelRatio, w = Math.round(cv.clientWidth * dp), h = Math.round(cv.clientHeight * dp); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-  const home = mode === "home", m = home ? far : near, sc = home ? Math.max(h / 1230, w / 4000) : Math.max(h / 900, w / m.W), vw = w / sc, vh = h / sc;
+  let home = mode === "home", m = home ? far : near, sc = home ? Math.max(h / 1230, w / 4000) : Math.max(h / 900, w / m.W), vw = w / sc, vh = h / sc;
   if (walk) { const k = Math.min(1, (t - (walk.t0 ??= t)) / walk.ms), r = walk.road; pos = r[Math.min(r.length - 1, Math.floor((k * k * (3 - 2 * k)) * (r.length - 1)))]; if (k === 1) { const f = walk.then; walk = null; f(); } }
   cam[0] += (pos[0] - cam[0]) * .08; cam[1] += (pos[1] - cam[1]) * .08; let ox, oy;
-  if (home) { const c = far.to([38.2, 127.4]); ox = c[0] - vw * (w > h ? .68 : .5); oy = c[1] - vh * (w > h ? .5 : .42); } else { ox = cam[0] - vw / 2; oy = cam[1] - vh * .52; }
-  ox = Math.max(0, Math.min(m.W - vw, ox)); oy = Math.max(0, Math.min(m.H - vh, oy)); view = { ox, oy, sc, dp };
-  g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingQuality = "high"; g.fillStyle = "#1c4866"; g.fillRect(0, 0, w, h); if (m.c.complete) g.drawImage(m.c, ox, oy, vw, vh, 0, 0, w, h);
+  if (home) { const c = far.to([38.2, 127.4]); ox = c[0] - vw * (w > h ? .68 : .5); oy = c[1] - vh * (w > h ? .5 : .42); } else { // zk: 가까운 지도(0)와 전체 지도(1) 사이. 전체 지도는 지명표와 교수님 말풍선 자리를 비워 둔다
+    zk += ((whole ? 1 : 0) - zk) * .1; if (Math.abs(zk - whole) < .002) zk = +whole;
+    const X = w / dp, Y = h / dp, nar = w < h, L = nar ? X * .3 : Math.min(480, X * .3), R = nar ? X * .4 : 260, T = nar ? 160 : 140, B = nar ? 300 : 140;
+    if (zk) { sc += (Math.min(sc, (X - L - R) * dp / (BOX[1] - BOX[0]), (Y - T - B) * dp / (BOX[3] - BOX[2])) - sc) * zk; vw = w / sc; vh = h / sc; }
+    ox = cam[0] - vw / 2; oy = cam[1] - vh * .52; ox += ((BOX[0] + BOX[1]) / 2 - (L + X - R) / 2 * dp / sc - ox) * zk; oy += ((BOX[2] + BOX[3]) / 2 - (T + Y - B) / 2 * dp / sc - oy) * zk; }
+  if (!zk || home) { ox = Math.max(0, Math.min(m.W - vw, ox)); oy = Math.max(0, Math.min(m.H - vh, oy)); } view = { ox, oy, sc, dp };
+  g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingQuality = "high"; g.fillStyle = "#1c4866"; g.fillRect(0, 0, w, h); if (!home && zk && far.c.complete) g.drawImage(far.c, ox / 4 + FO[0], oy / 4 + FO[1], vw / 4, vh / 4, 0, 0, w, h); /* 여정 지형도 밖은 전국 지형도로 채운다 */ if (m.c.complete) g.drawImage(m.c, ox, oy, vw, vh, 0, 0, w, h);
   const P2 = ([x, y]) => [(x - ox) * sc, (y - oy) * sc]; g.scale(dp, dp); const Q = p => P2(p).map(v => v / dp);
   if (home) { dusk(t, w / dp, h / dp, Q); line(F.map(Q), 2, "rgba(255,244,214,.75)", [1, 7]); F.forEach((p, i) => { const [x, y] = Q(p); disc(x, y, 7, "rgba(20,28,32,.35)"); disc(x, y, 4.5, "#fff6df"); disc(x, y, 3, save.done.includes(i) ? "#c9962f" : "#a93b2a"); }); }
   else {
     ROAD.forEach((r, i) => { const p = r.map(Q), on = save.done.includes(i); line(p, 6, "rgba(24,30,30,.28)"); line(p, 3, on ? "#ffe3a1" : "rgba(255,250,235,.65)", on ? [] : [2, 9]); });
-    EP.forEach((e, i) => { const [x, y] = Q(N[i]), d = save.done.includes(i), o = open(i), cur = o && !d && i === nextEp(); if (cur) { const k = t / 1400 % 1; g.globalAlpha = 1 - k; disc(x, y, 15 + k * 24, "#f3d58b"); g.globalAlpha = 1; } disc(x, y + 2, 13, "rgba(15,22,26,.35)"); disc(x, y, 12, "#fffaf0"); disc(x, y, 8.5, d ? "#c9962f" : o ? "#a93b2a" : "#8d9490"); g.textBaseline = "middle"; });
-    const [mx, my] = Q(pos), b = walk ? Math.abs(Math.sin(t / 110)) * 4 : 0; g.fillStyle = "rgba(15,22,26,.35)"; g.beginPath(); g.ellipse(mx - 40, my + 8, 24, 7, 0, 0, 7); g.fill(); if (monk.complete) g.drawImage(monk, mx - 88, my - 108 - b, 90, 120);
-    EP.forEach((e, i) => { // 지명표
-      const [x, y] = Q(N[i]), o = open(i), a = o ? e.title : e.place; g.font = '600 17px "Serif KR"'; const s = `${e.place}`, tw = Math.max(g.measureText(a).width, (g.font = '500 13px "Sans KR"', o ? g.measureText(s).width : 0)), bw = tw + 22, bh = o ? 50 : 32, bx = e.side === "r" ? x + 26 : x - 26 - bw - (at === i ? 62 : 0), by = y - bh / 2;
-      g.fillStyle = "rgba(15,22,26,.25)"; g.beginPath(); g.roundRect(bx + 1, by + 2, bw, bh, 4); g.fill(); g.fillStyle = o ? "#fbf7ec" : "rgba(251,247,236,.78)"; g.strokeStyle = i === hover ? "#a93b2a" : "rgba(90,70,40,.45)"; g.lineWidth = i === hover ? 2 : 1; g.beginPath(); g.roundRect(bx, by, bw, bh, 4); g.fill(); g.stroke();
-      g.textAlign = "left"; g.fillStyle = o ? "#23282a" : "#5f6663"; g.font = '600 17px "Serif KR"'; g.fillText(a, bx + 11, by + (o ? 18 : 17)); if (o) { g.font = '500 13px "Sans KR"'; g.fillStyle = "#6d6147"; g.fillText(s, bx + 11, by + 37); } e.box = [bx, by, bw, bh];
+    EP.forEach((e, i) => { const [x, y] = Q(N[i]), d = save.done.includes(i), cur = !d && i === nextEp(); if (cur) { const k = t / 1400 % 1; g.globalAlpha = 1 - k; disc(x, y, 15 + k * 24, "#f3d58b"); g.globalAlpha = 1; } disc(x, y + 2, 13, "rgba(15,22,26,.35)"); disc(x, y, 12, "#fffaf0"); disc(x, y, 8.5, d ? "#c9962f" : "#a93b2a"); g.textBaseline = "middle"; });
+    const [mx, my] = Q(pos), b = walk ? Math.abs(Math.sin(t / 110)) * 4 : 0, ms = 1 - .45 * zk; g.fillStyle = "rgba(15,22,26,.35)"; g.beginPath(); g.ellipse(mx - 40 * ms, my + 8 * ms, 24 * ms, 7 * ms, 0, 0, 7); g.fill(); if (monk.complete) g.drawImage(monk, mx - 88 * ms, my - (108 + b) * ms, 90 * ms, 120 * ms);
+    const low = { l: -1e9, r: -1e9 }; [...EP.keys()].sort((a, b) => N[a][1] - N[b][1]).forEach(i => { // 지명표. 전체 지도에서는 제목만 작게 달고, 겹치면 아래로 민다
+      const e = EP[i], [x, y] = Q(N[i]), o = zk < .5, a = e.title, ft = `600 ${o ? 17 : 15}px "Serif KR"`; g.font = ft; const s = e.place, tw = Math.max(g.measureText(a).width, (g.font = '500 13px "Sans KR"', o ? g.measureText(s).width : 0)), bw = tw + 22, bh = o ? 50 : 28, bx = e.side === "r" ? x + 22 : x - 22 - bw - (at === i ? 62 * ms : 0), by = o ? y - bh / 2 : Math.max(y - bh / 2, low[e.side] + 4); low[e.side] = by + bh;
+      g.fillStyle = "rgba(15,22,26,.25)"; g.beginPath(); g.roundRect(bx + 1, by + 2, bw, bh, 4); g.fill(); g.fillStyle = "#fbf7ec"; g.strokeStyle = i === hover ? "#a93b2a" : "rgba(90,70,40,.45)"; g.lineWidth = i === hover ? 2 : 1; g.beginPath(); g.roundRect(bx, by, bw, bh, 4); g.fill(); g.stroke();
+      g.textAlign = "left"; g.fillStyle = "#23282a"; g.font = ft; g.fillText(a, bx + 11, by + (o ? 18 : 14)); if (o) { g.font = '500 13px "Sans KR"'; g.fillStyle = "#6d6147"; g.fillText(s, bx + 11, by + 37); } e.box = [bx, by, bw, bh];
     });
   }
   for (let i = 0; i < 7; i++) { const k = .7 + hash(i, 5), x = (hash(i, 3) * w / dp + t / 130 * k) % (w / dp + 440) - 420, y = hash(i, 8) * h / dp - 80; g.globalAlpha = home ? .5 : .32; g.drawImage(puff, x, y, 420 * k, 190 * k); } g.globalAlpha = 1;
 }
 const spot = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return EP.findIndex((p, i) => { const b = p.box, px = (N[i][0] - view.ox) * view.sc / view.dp, py = (N[i][1] - view.oy) * view.sc / view.dp; return Math.hypot(px - x, py - y) < 22 || b && x > b[0] && x < b[0] + b[2] && y > b[1] && y < b[1] + b[3]; }); };
-cv.onpointermove = e => { if (mode === "map") { hover = spot(e); cv.style.cursor = hover >= 0 && open(hover) ? "pointer" : "default"; } };
-cv.onclick = e => { if (mode === "map" && !walk) { const i = spot(e); if (i >= 0 && open(i)) travel(i); } };
+cv.onpointermove = e => { if (mode === "map") { hover = spot(e); cv.style.cursor = hover >= 0 ? "pointer" : "default"; } };
+cv.onclick = e => { if (mode === "map" && !walk) { const i = spot(e); if (i >= 0) { whole = false; travel(i); } } };
 
 /* ---------- 흐름 ---------- */
 let clean = null;
@@ -131,9 +135,9 @@ function credit() {
   const d = $("dialog"); d.onclick = null; d.innerHTML = `<header><h2>출처</h2><form method="dialog"><button class="btn sub">닫기</button></form></header><div class="txt credits" tabindex="0"><h3>원문</h3><p>공공데이터포털 &lt;교육부 국사편찬위원회_한국사데이터베이스 정보_삼국유사 원문&gt;, 공공누리 제1유형</p><h3>지도</h3><p>지형: Terrain Tiles(Mapzen), SRTM, GMTED2010, ETOPO1<br>위치: Wikidata, © OpenStreetMap contributors</p><h3>사진</h3><p>위키미디어 공용. 지은이와 이용 허락 조건은 사진마다 적었습니다.</p><h3>한자 훈음</h3><p>libhangul(© 2005, 2006 Choe Hwanjin, BSD License), Unicode Han Database</p><h3>번역, 독음, 풀이, 지명의 현재 위치</h3><p>전문가 감수 전의 초안입니다.</p></div>`; if (!d.open) d.showModal();
 }
 function map(then) {
-  mode = "map"; here = () => map(); cv.hidden = false; if (!then) { at = Math.min(at, nextEp()); pos = [...N[at]]; } cam = [...pos]; const n = nextEp(), all = save.done.length === EP.length;
-  ui(`<div class="top"><button class="btn sub" data-h>처음 화면</button><div class="bag" aria-label="모은 유물">${EP.map((e, i) => `<i title="${save.done.includes(i) ? e.item[0] : ""}">${save.done.includes(i) ? `<img alt="${e.item[0]}" src="그림/${e.item[1]}">` : ""}</i>`).join("")}</div>${Object.keys(save.notes).length ? '<button class="btn sub" data-note>나의 기록</button>' : ""}${sndBtn()}</div>${all ? guide(GUIDE.bye) : n ? "" : guide(GUIDE.hello)}<div class="foot"><button class="btn" data-n>${all ? "마지막 이야기" : EP[n].title}</button></div>`);
-  $("#ui").onclick = e => { const b = e.target.closest("button"); if (!b || walk) return; if ("h" in b.dataset) home(); if ("note" in b.dataset) notes(); if ("n" in b.dataset) all ? ending() : travel(n); };
+  mode = "map"; here = () => map(); cv.hidden = false; whole = !then; if (!then) zk = 1; if (!then) { at = Math.min(at, nextEp()); pos = [...N[at]]; } cam = [...pos]; const n = nextEp(), all = save.done.length === EP.length;
+  ui(`<div class="top"><span class="row"><button class="btn sub" data-h>처음 화면</button><button class="btn sub" data-w aria-pressed="${whole}">전체 지도</button></span><div class="bag" aria-label="모은 유물">${EP.map((e, i) => `<i title="${save.done.includes(i) ? e.item[0] : ""}">${save.done.includes(i) ? `<img alt="${e.item[0]}" src="그림/${e.item[1]}">` : ""}</i>`).join("")}</div>${Object.keys(save.notes).length ? '<button class="btn sub" data-note>나의 기록</button>' : ""}${sndBtn()}</div>${all ? guide(GUIDE.bye) : n ? "" : guide(GUIDE.hello)}<div class="foot"><button class="btn" data-n>${all ? "마지막 이야기" : EP[n].title}</button></div>`);
+  $("#ui").onclick = e => { const b = e.target.closest("button"); if (!b || walk) return; if ("h" in b.dataset) home(); if ("w" in b.dataset) { whole = !whole; b.ariaPressed = String(whole); } if ("note" in b.dataset) notes(); if ("n" in b.dataset) all ? ending() : travel(n); };
   then ? then() : focus();
 }
 function travel(i) {
@@ -196,12 +200,12 @@ function lesson(i, k0 = 0) {
       body.onclick = ev => { const b = ev.target.closest("[data-g]"); if (b) go(ps[b.dataset.g]); };
     },
     think: () => { body.innerHTML = `<h3>생각 쓰기</h3><p class="ko">${lines(L.think)}</p><textarea aria-label="나의 생각" rows="6"></textarea><p class="note">쓴 글은 이 컴퓨터의 ‘나의 기록’에 저장됩니다.</p>`; const a = $("textarea"); a.value = save.notes[i] || ""; a.oninput = () => { if (a.value.trim()) save.notes[i] = a.value; else delete save.notes[i]; keep(); }; },
-    item: () => { if (!save.done.includes(i)) save.done.push(i); keep(); SND.item(); body.innerHTML = `<div class="got"><img alt="" src="그림/${e.item[1]}"><h3>${e.item[0]}</h3></div>`; next.textContent = i === EP.length - 1 ? "마지막 이야기" : "다음 장"; },
+    item: () => { if (!save.done.includes(i)) save.done.push(i); keep(); SND.item(); body.innerHTML = `<div class="got"><img alt="" src="그림/${e.item[1]}"><h3>${e.item[0]}</h3></div>`; next.textContent = save.done.length === EP.length ? "마지막 이야기" : i === EP.length - 1 ? "지도" : "다음 장"; },
   };
   const draw = () => { end(); root.classList.remove("walking", "roam"); skip.hidden = true; root.classList.toggle("way", steps[k][0] === "read"); if (steps[k][0] !== "read") { scroll.hidden = true; if (spot >= 0) eye.src = view(spot); } here = () => lesson(i, k); body.onclick = null; next.disabled = false; next.textContent = "다음"; $("[data-p]").disabled = k === 0; $$(".bar i").forEach((b, j) => b.className = j <= k ? "on" : ""); body.dataset.step = steps[k][0]; T[steps[k][0]](steps[k][1]); body.scrollTop = 0; if (steps[k][0] !== "play" && !next.disabled) next.focus({ preventScroll: true }); };
   $("#ui").onclick = ev => {
     const b = ev.target.closest("button"); if (!b) return; if ("x" in b.dataset) return map(); if ("atlas" in b.dataset) return atlas({ art: EPA[i] }); if ("s" in b.dataset) source(EPA[i]); if (b.dataset.today) return today(b.dataset.today); if ("ko" in b.dataset) { $(".ko", body).hidden = false; b.remove(); } if ("p" in b.dataset && k) { k--; draw(); }
-    if ("n" in b.dataset) { if (++k < steps.length) draw(); else { k--; i === EP.length - 1 ? ending() : map(() => travel(i + 1)); } }
+    if ("n" in b.dataset) { if (++k < steps.length) draw(); else { k--; save.done.length === EP.length ? ending() : i === EP.length - 1 ? map() : map(() => travel(i + 1)); } }
   };
   box0.onpointermove = ev => { if (ev.pointerType !== "touch") { box0.style.setProperty("--mx", (ev.clientX / innerWidth - .5).toFixed(3)); box0.style.setProperty("--my", (ev.clientY / innerHeight - .5).toFixed(3)); } }; // 고개 돌리기
   draw();
